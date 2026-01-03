@@ -8,8 +8,11 @@ This repository contains a complete ERC20 token ecosystem with:
 
 - **Solidity ERC20 Token** (`MyToken.sol`) - Traditional Solidity implementation using OpenZeppelin contracts
 - **Rust/WASM ERC20 Token** (`rust-token/`) - Modern WebAssembly implementation using the FluentBase SDK
+- **TokenFactory** (`TokenFactory.sol`) - Solidity factory for creating custom ERC20 tokens
+- **RustTokenFactory** (`rust-token-factory/`) - Rust/WASM factory for creating custom tokens
+- **TokenRegistry** (`token-registry/`) - Unified registry tracking ALL tokens (Solidity + Rust)
 - **Basic AMM Contract** (`BasicAMM.sol`) - Constant product AMM implementation for token swapping and liquidity provision
-- **Deployment Scripts** - Automated deployment of both token types and AMM
+- **Deployment Scripts** - Automated deployment of complete token factory system
 - **Bootstrapping Script** (`BootstrapAMM.s.sol`) - Automated setup of liquidity pools and test accounts for benchmarking
 
 ## Project Structure
@@ -17,17 +20,33 @@ This repository contains a complete ERC20 token ecosystem with:
 ```
 src/
 ├── MyToken.sol                   # Solidity ERC20 implementation
+├── TokenFactory.sol              # Solidity factory for creating ERC20 tokens
 ├── BasicAMM.sol                  # Basic AMM implementation for token swapping
-├── rust-token/                   # Rust/WASM ERC20 implementation
-│   ├── Cargo.toml                # Rust dependencies and build config
-│   └── src/lib.rs                # Rust ERC20 contract logic
+├── rust-token/                   # Original Rust/WASM ERC20 implementation
+│   ├── Cargo.toml
+│   └── src/lib.rs
+├── configurable-rust-token/      # Parameterized Rust ERC20 token
+│   ├── Cargo.toml
+│   └── src/lib.rs
+├── rust-token-factory/           # Rust/WASM factory for creating tokens
+│   ├── Cargo.toml
+│   └── src/lib.rs
+├── token-registry/               # Unified registry for all tokens (Solidity + Rust)
+│   ├── Cargo.toml
+│   └── src/lib.rs
+├── RUST_FACTORY_README.md        # Rust factory documentation
+└── TOKEN_REGISTRY_README.md      # Token registry documentation
 
 script/
 ├── DeployTokens.s.sol            # Deployment script for both tokens
+├── DeployTokenFactory.s.sol      # Deployment script for Solidity TokenFactory
+├── DeployRustFactory.s.sol       # Deployment script for Rust TokenFactory
+├── DeployCompleteSystem.s.sol    # Deploy complete system (Registry + Factories)
 ├── DeployAMM.s.sol               # Deployment script for AMM contract
 └── BootstrapAMM.s.sol            # Bootstrapping script for liquidity and testing
 
-test/                             # Forge test suite
+test/
+└── TokenFactory.t.sol            # Solidity TokenFactory test suite
 ```
 
 ## Deployed Contracts
@@ -242,14 +261,176 @@ After bootstrapping, you can test the AMM functionality:
 3. **Remove Liquidity**: Test LP token burning and liquidity removal
 4. **Gas Benchmarking**: Monitor gas usage for different operations
 
-### Adding New Token Types
+### Using TokenFactory to Create Custom Tokens
 
-1. Create a new token implementation in the appropriate language
-2. Add deployment logic to `DeployTokens.s.sol`
-3. Update AMM deployment to include the new token
-4. Update tests to cover the new functionality
+The TokenFactory allows you to easily create new ERC20 tokens with custom parameters without writing any Solidity code.
 
-*Note: Token factory infrastructure for automated token creation is planned for future releases.*
+**Quick Start**: See [QUICKSTART.md](QUICKSTART.md) for quick reference commands.
+
+#### Deploy TokenFactory
+
+```bash
+export PRIVATE_KEY="your_private_key_here"
+
+gblend script script/DeployTokenFactory.s.sol \
+    --rpc-url https://rpc.testnet.fluent.xyz \
+    --private-key $PRIVATE_KEY \
+    --broadcast
+```
+
+#### Create a Token via Factory
+
+**Using Cast CLI:**
+```bash
+cast send $FACTORY_ADDRESS \
+    "createToken(string,string,uint256,address)" \
+    "MyToken" "MTK" 1000000 $OWNER_ADDRESS \
+    --rpc-url https://rpc.testnet.fluent.xyz \
+    --private-key $PRIVATE_KEY
+```
+
+**Using Solidity:**
+```solidity
+TokenFactory factory = TokenFactory(FACTORY_ADDRESS);
+
+address newToken = factory.createToken(
+    "MyToken",      // Token name
+    "MTK",          // Token symbol
+    1000000,        // Initial supply (scaled by 10^18)
+    msg.sender      // Token owner
+);
+```
+
+**Using JavaScript (ethers.js):**
+```javascript
+const factory = new ethers.Contract(factoryAddress, factoryABI, signer);
+
+const tx = await factory.createToken("MyToken", "MTK", 1000000, ownerAddress);
+const receipt = await tx.wait();
+
+// Get created token address from event
+const event = receipt.events?.find(e => e.event === 'TokenCreated');
+const tokenAddress = event.args.tokenAddress;
+```
+
+#### Query Factory
+
+```bash
+# Get total tokens created
+cast call $FACTORY_ADDRESS "getTokenCount()" --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get token at specific index
+cast call $FACTORY_ADDRESS "getTokenAtIndex(uint256)" 0 --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get all tokens created by an address
+cast call $FACTORY_ADDRESS "getTokensByCreator(address)" $CREATOR_ADDRESS --rpc-url https://rpc.testnet.fluent.xyz
+```
+
+#### Run Factory Tests
+
+```bash
+gblend test --match-contract TokenFactoryTest -vv
+```
+
+For more details and examples, see the [TokenFactory Quick Start Guide](QUICKSTART.md).
+
+### Using Rust Token Factory (Phase 3)
+
+The Rust Token Factory allows you to create Rust/WASM ERC20 tokens with custom parameters.
+
+**Documentation**: See [src/RUST_FACTORY_README.md](src/RUST_FACTORY_README.md) for detailed Rust factory documentation.
+
+#### Deploy Rust Factory
+
+```bash
+export PRIVATE_KEY="your_private_key_here"
+
+gblend script script/DeployRustFactory.s.sol \
+    --rpc-url https://rpc.testnet.fluent.xyz \
+    --private-key $PRIVATE_KEY \
+    --broadcast
+```
+
+#### Create a Rust Token
+
+```bash
+# After factory is deployed and bytecode is set
+cast send $RUST_FACTORY_ADDRESS \
+    "createToken(bytes,bytes,uint256,uint256,address)" \
+    $(cast --from-utf8 "MyRustToken") \
+    $(cast --from-utf8 "MRT") \
+    18 \
+    1000000000000000000000000 \
+    $OWNER_ADDRESS \
+    --rpc-url https://rpc.testnet.fluent.xyz \
+    --private-key $PRIVATE_KEY
+```
+
+#### Key Differences: Solidity vs Rust Factory
+
+| Feature | Solidity Factory | Rust Factory |
+|---------|-----------------|--------------|
+| Language | Solidity | Rust/WASM |
+| Deployment | `new` keyword | WASM bytecode |
+| Initialization | Constructor | Separate `initialize()` call |
+| Gas Cost | Higher | Lower (optimized) |
+| Flexibility | Standard | Custom WASM logic |
+
+### Using TokenRegistry - Unified Token Tracking (Phase 4)
+
+The **TokenRegistry** is a Rust/WASM contract that serves as a **single source of truth** for ALL tokens created by both factories. This completes the **BONUS requirement** of tracking both Solidity and Rust tokens in one place.
+
+**Documentation**: See [src/TOKEN_REGISTRY_README.md](src/TOKEN_REGISTRY_README.md) for comprehensive registry documentation.
+
+#### Deploy Complete System
+
+```bash
+export PRIVATE_KEY="your_private_key_here"
+
+# Deploy everything: Registry + Both Factories + Test tokens
+gblend script script/DeployCompleteSystem.s.sol \
+    --rpc-url https://rpc.testnet.fluent.xyz \
+    --private-key $PRIVATE_KEY \
+    --broadcast
+```
+
+This script automatically:
+1. Deploys TokenRegistry (Rust/WASM)
+2. Deploys Solidity TokenFactory with registry
+3. Deploys ConfigurableERC20 template
+4. Deploys RustTokenFactory with registry
+5. Authorizes both factories in the registry
+6. Creates test tokens to verify functionality
+
+#### Query Registry
+
+```bash
+# Get total tokens (Solidity + Rust)
+cast call $REGISTRY_ADDRESS "getTokenCount()" --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get token by global index
+cast call $REGISTRY_ADDRESS "getTokenByIndex(uint256)" 0 --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get tokens created by an address
+cast call $REGISTRY_ADDRESS "getTokensCountByCreator(address)" $CREATOR_ADDRESS --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get Solidity tokens count (type 0)
+cast call $REGISTRY_ADDRESS "getTokensCountByType(uint256)" 0 --rpc-url https://rpc.testnet.fluent.xyz
+
+# Get Rust tokens count (type 1)
+cast call $REGISTRY_ADDRESS "getTokensCountByType(uint256)" 1 --rpc-url https://rpc.testnet.fluent.xyz
+```
+
+#### Key Benefits
+
+| Without Registry | With Registry |
+|------------------|---------------|
+| Query 2 factories separately | Query 1 registry |
+| Manual data merging | Automatic unified view |
+| No type distinction | Clear Solidity vs Rust labels |
+| Complex frontend logic | Simple queries |
+
+**The TokenRegistry makes both Solidity and Rust tokens work together seamlessly!** 🎉
 
 ## License
 
